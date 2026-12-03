@@ -17,7 +17,21 @@ h1 { font-size: 30px; font-weight: 800; line-height: 1.2; margin: 0 0 6px; text-
 .muted { color: #656d76; font-size: 14px;}
 #me { font-size: 16px; margin-top: 10px; color: inherit;}
 .center { text-align: center;}
-.total { font-size: 26px; font-weight: 800; margin-top: 8px;}
+.jackpot { position: relative; margin-top: 10px; background: linear-gradient(180deg, #a30d2e, #7d0822); border: 3px solid #ffc828; border-radius: 18px; padding: 24px 10px 20px; overflow: hidden; text-align: center;}
+.jp-plate { display: inline-block; background: linear-gradient(180deg, #ffe27a, #ffb800); color: #8f0a24; font-weight: 800; font-size: 20px; padding: 6px 24px; border-radius: 10px; letter-spacing: 3px;}
+.jp-reels { display: flex; justify-content: center; gap: 4px; margin-top: 12px;}
+.reel { background: linear-gradient(180deg, #e9e2cf, #fffdf4 25%, #fffdf4 75%, #e9e2cf); color: #a30d2e; font-weight: 800; font-size: 34px; width: 38px; padding: 6px 0; border-radius: 8px; border: 2px solid #8a6d00;}
+.reel.roll { animation: reelRoll .5s ease-out;}
+@keyframes reelRoll { 0% { transform: translateY(-8px) scaleY(1.15);} 60% { transform: translateY(2px);} 100% { transform: none;}}
+.jp-bulbs { position: absolute; left: 8px; right: 8px; display: flex; justify-content: space-between;}
+.jp-bulbs.top { top: 6px;}
+.jp-bulbs.bottom { bottom: 6px;}
+.bulb { width: 12px; height: 12px; border-radius: 50%; background: #ffdf6b; box-shadow: 0 0 8px #ffd23f; animation: bulbBlink .8s infinite alternate;}
+.bulb.alt { animation-delay: .4s; background: #ff9d2e;}
+@keyframes bulbBlink { from { opacity: .35;} to { opacity: 1;}}
+.jp-coins { position: absolute; inset: 0; pointer-events: none; overflow: hidden;}
+.fcoin { position: absolute; top: -30px; width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffeeb0, #ffd75e 50%, #e8a800); border: 2px solid #c98f00; color: #8a5c00; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; animation: coinFall linear infinite;}
+@keyframes coinFall { to { transform: translateY(240px) rotate(300deg);}}
 .countdown { font-size: 15px; line-height: 1.5; white-space: pre-line; margin-top: 6px;}
 .expired { color: #d92d20; font-weight: 700;}
 .options { display: grid; gap: 10px; margin-top: 14px;}
@@ -68,7 +82,13 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 <div class="card">
 <img class="top-img" src="top.gif" alt="">
 <h1 id="title">載入中…</h1>
-<div class="total center" id="total"></div>
+<div class="jackpot" id="total">
+<div class="jp-bulbs top" id="bulbs-top"></div>
+<div class="jp-plate">累積注金</div>
+<div class="jp-reels" id="jp-reels"></div>
+<div class="jp-coins" id="jp-coins"></div>
+<div class="jp-bulbs bottom" id="bulbs-bottom"></div>
+</div>
 <div class="muted center" id="me"></div>
 <div class="countdown center" id="deadline"></div>
 <div class="options" id="options"></div>
@@ -179,12 +199,42 @@ const row = (state.myRecords || []).find(r => r.option === option);
 return row? Number(row.amount) || 0: 0;
 }
 
+let lastTotal = null;
+function buildJackpot() {
+  ['bulbs-top', 'bulbs-bottom'].forEach(id => {
+    const el = $(id);
+    for (let i = 0; i < 14; i++) {
+      const b = document.createElement('span');
+      b.className = 'bulb' + (i % 2 ? ' alt' : '');
+      el.appendChild(b);
+    }
+  });
+  const coins = $('jp-coins');
+  for (let i = 0; i < 10; i++) {
+    const c = document.createElement('span');
+    c.className = 'fcoin';
+    c.textContent = '$';
+    c.style.left = (4 + Math.random() * 90) + '%';
+    c.style.animationDuration = (2.4 + Math.random() * 2.4) + 's';
+    c.style.animationDelay = (Math.random() * 3) + 's';
+    coins.appendChild(c);
+  }
+}
+function renderTotal(amount) {
+  const text = money(amount);
+  const changed = lastTotal !== null && lastTotal !== amount;
+  lastTotal = amount;
+  $('jp-reels').innerHTML = text.split('').map(ch =>
+    '<span class="reel' + (changed ? ' roll' : '') + '">' + ch + '</span>').join('');
+}
+buildJackpot();
+
 function render() {
 const baseTitle = state.title || '下注';
 const displayTitle = baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '大賭盤';
 $('title').textContent = displayTitle;
 document.title = displayTitle;
-$('total').textContent = '累積注金 ' + money(state.totalAmount);
+renderTotal(state.totalAmount);
 const opened = !!(state.opened || state.revealed);
 $('me').style.display = opened? 'none': '';
 
