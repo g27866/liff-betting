@@ -58,6 +58,9 @@ button.option:disabled { opacity:.45; cursor: not-allowed;}
 h2 { font-size: 17px; margin: 0 0 6px;}
 .admin-btn { width: 100%; padding: 13px; font-size: 16px; font-weight: 700; border: none; border-radius: 10px; background: #d92d20; color: #fff; cursor: pointer; margin-top: 10px;}
 .share-btn { width: 100%; padding: 13px; font-size: 16px; font-weight: 700; border: none; border-radius: 10px; background: #06c755; color: #fff; cursor: pointer; margin-top: 10px;}
+.answer-label { font-size: 15px; font-weight: 700; margin-top: 14px;}
+.answer-select { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid #c9ced6; margin-top: 8px; background: transparent; color: inherit;}
+.prize { margin: 8px 0 12px; font-size: 15px; line-height: 1.6; white-space: pre-line;}
 </style>
 </head>
 <body>
@@ -86,6 +89,7 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 </div>
 <div class="card">
 <h2 id="records-title">我的下注</h2>
+<div id="prize"></div>
 <div id="records"><div class="muted">載入中…</div></div>
 </div>
 </div>
@@ -110,29 +114,44 @@ el.textContent = text || '';
 el.className = 'msg' + (kind? ' ' + kind: '');
 }
 
-function fmtDeadline(ts) {
-if (!isFinite(ts)) return '截止時間未設定';
+function fmtDT(ts) {
 const parts = {};
 new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ts)).forEach(p => { parts[p.type] = p.value;});
-return '預計開盤：' + parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+}
+
+function fmtDeadline(ts) {
+if (!isFinite(ts)) return '開盤時間未設定';
+return '預計開盤：' + fmtDT(ts);
+}
+
+function fmtBetDeadline(ts) {
+if (!isFinite(ts)) return '下注截止未設定';
+return '下注截止：' + fmtDT(ts);
+}
+
+function remainText(target) {
+const sec = Math.max(0, Math.floor((target - Date.now()) / 1000));
+const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+return '剩下 ' + d + ' 天 ' + h + ' 小時 ' + m + ' 分 ' + s + ' 秒';
 }
 
 function fmtDateTW(v) {
 if (!v) return '';
 const s = String(v);
-const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+const m = s.match(/^(\d{4}-\d{2}-\d{2}[ ]\d{2}:\d{2})/);
 if (m && s.indexOf('T') === -1) return m[1];
 const d = new Date(s);
 if (isNaN(d)) return m? m[1]: s;
 const parts = {};
-new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(d).forEach(p => { parts[p.type] = p.value;});
-return parts.year + '-' + parts.month + '-' + parts.day;
+new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(d).forEach(p => { parts[p.type] = p.value;});
+return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
 }
 
 function renderCountdown() {
 if (!state) return;
 const el = $('deadline');
-if (state.revealed) {
+if (state.settled) {
 el.innerHTML = '';
 const span = document.createElement('span');
 span.className = 'expired';
@@ -140,11 +159,19 @@ span.textContent = '已開盤';
 el.appendChild(span);
 return;
 }
-const remain = state.deadline - Date.now();
-if (!isFinite(state.deadline) || remain <= 0) { el.textContent = fmtDeadline(state.deadline); return;}
-const sec = Math.floor(remain / 1000);
-const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
-el.textContent = fmtDeadline(state.deadline) + '\n剩下 ' + d + ' 天 ' + h + ' 小時 ' + m + ' 分 ' + s + ' 秒';
+if (state.awaitingAnswer) {
+el.innerHTML = '';
+const span = document.createElement('span');
+span.className = 'expired';
+span.textContent = '已開盤，等待設定正確答案';
+el.appendChild(span);
+return;
+}
+if (state.betClosed) {
+el.textContent = '下注已截止\n' + fmtDeadline(state.deadline) + '\n' + remainText(state.deadline);
+return;
+}
+el.textContent = fmtBetDeadline(state.betDeadline) + '\n' + fmtDeadline(state.deadline) + '\n' + remainText(state.betDeadline);
 }
 
 function myAmount(option) {
@@ -158,6 +185,8 @@ const displayTitle = baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '�
 $('title').textContent = displayTitle;
 document.title = displayTitle;
 $('total').textContent = '累積注金 ' + money(state.totalAmount);
+const opened = !!(state.opened || state.revealed);
+$('me').style.display = opened? 'none': '';
 
 const box = $('options');
 box.innerHTML = '';
@@ -168,7 +197,7 @@ const label = document.createElement('span');
 label.textContent = opt;
 const meta = document.createElement('span');
 meta.className = 'opt-meta';
-if (state.revealed && state.optionTotals) {
+if (opened && state.optionTotals) {
 const t = state.optionTotals.find(x => x.option === opt);
 meta.textContent = t? money(t.amount) + '（' + t.count + ' 人）': '';
 } else {
@@ -177,49 +206,72 @@ meta.textContent = mine > 0? '我的 ' + money(mine): '';
 }
 btn.appendChild(label);
 btn.appendChild(meta);
-btn.disabled = state.revealed || submitting;
+btn.disabled = opened || state.betClosed || submitting;
 btn.addEventListener('click', () => { selectedOption = opt; render();});
 box.appendChild(btn);
 });
 
-$('bet-area').style.display = state.revealed? 'none': '';
+$('bet-area').style.display = (opened || state.betClosed)? 'none': '';
 $('coin-btn').disabled =!selectedOption || submitting;
 $('confirm-btn').disabled =!selectedOption || pending <= 0 || submitting;
 $('pending').textContent = money(pending);
 
 const admin = $('admin-area');
 admin.innerHTML = '';
-if (state.isAdmin &&!state.revealed) {
+if (state.isAdmin &&!state.settled) {
+const label = document.createElement('div');
+label.className = 'answer-label';
+label.textContent = '設定正確答案';
+admin.appendChild(label);
+const select = document.createElement('select');
+select.className = 'answer-select';
+select.id = 'answer-select';
+(state.options || []).forEach(opt => {
+const o = document.createElement('option');
+o.value = opt;
+o.textContent = opt;
+select.appendChild(o);
+});
+admin.appendChild(select);
 const b = document.createElement('button');
 b.className = 'admin-btn';
-b.textContent = '提前開盤揭曉結果';
+b.textContent = state.awaitingAnswer? '確認正確答案並公布結果': '提前開盤並設定正確答案';
 b.disabled = submitting;
-b.addEventListener('click', reveal);
+b.addEventListener('click', () => settle(select.value));
 admin.appendChild(b);
 }
-if (state.isAdmin && state.revealed) {
+if (state.isAdmin && state.settled) {
 const b = document.createElement('button');
 b.className = 'share-btn';
-b.textContent = '分享結果（選擇傳送對象）';
+b.textContent = '分享開獎結果（選擇傳送對象）';
 b.addEventListener('click', shareResult);
 admin.appendChild(b);
 }
 
-$('records-title').textContent = state.revealed? '開盤結果': '我的下注';
+const prizeEl = $('prize');
+prizeEl.innerHTML = '';
+if (state.settled && state.prize) {
+prizeEl.className = 'prize';
+const p = state.prize;
+const names = (p.winners || []).map(w => w.displayName).join('、');
+prizeEl.textContent = '正確答案：' + state.correctOption + '\n獎池 ' + money(p.pool) + '，得獎 ' + p.winnerCount + ' 人，每人可分 ' + money(p.perPerson) + (p.remainder > 0? '（餘 ' + money(p.remainder) + '）': '') + (names? '\n得獎者：' + names: '');
+}
+
+$('records-title').textContent = opened? '開盤結果': '我的下注';
 const rec = $('records');
 rec.innerHTML = '';
-const rows = state.revealed? (state.records || []): (state.myRecords || []);
+const rows = opened? (state.records || []): (state.myRecords || []);
 if (!rows.length) {
 const div = document.createElement('div');
 div.className = 'muted';
-div.textContent = state.revealed? '尚無下注紀錄': '尚未下注';
+div.textContent = opened? '尚無下注紀錄': '尚未下注';
 rec.appendChild(div);
 } else {
 rows.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).forEach(r => {
 const div = document.createElement('div');
 div.className = 'record';
 const left = document.createElement('span');
-left.textContent = (state.revealed? r.displayName + '：': '') + r.option + ' ' + money(r.amount);
+left.textContent = (opened? r.displayName + '：': '') + r.option + ' ' + money(r.amount);
 const right = document.createElement('span');
 right.className = 'muted time';
 right.textContent = fmtDateTW(r.updatedAt);
@@ -281,16 +333,17 @@ if (state) render();
 }
 }
 
-async function reveal() {
-if (!confirm('確定要提前開盤？開盤後無法再下注。')) return;
+async function settle(answer) {
+if (!answer) { setMsg('請選擇正確答案', 'error'); return;}
+if (!confirm('確定以「' + answer + '」為正確答案開盤？開盤後無法再下注。')) return;
 submitting = true;
 setMsg('開盤中…');
 render();
 try {
-const data = await post({ action: 'reveal', userId: profile.userId, displayName: profile.displayName});
+const data = await post({ action: 'settle', userId: profile.userId, displayName: profile.displayName, option: answer});
 if (data.status === 'ok') {
 state = data;
-setMsg('已開盤', 'ok');
+setMsg('已開盤並公布結果', 'ok');
 } else {
 setMsg(data.message || '開盤失敗', 'error');
 }
@@ -303,12 +356,33 @@ if (state) render();
 }
 
 async function shareResult() {
-if (!state ||!state.optionTotals) return;
-const lines = state.optionTotals.map(t => t.option + '：' + money(t.amount) + '（' + t.count + ' 人）');
-const text = '\n' + lines.join('\n') + '\n合計總額 ' + money(state.totalAmount);
+if (!state ||!state.settled ||!state.prize) { setMsg('尚未公布正確答案', 'error'); return;}
+const baseTitle = state.title || '下注';
+const title = (baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '大賭盤') + '開獎結果';
+const p = state.prize;
+const names = (p.winners || []).map(w => w.displayName).join('、');
+const contents = {
+type: 'bubble',
+size: 'mega',
+header: {
+type: 'box', layout: 'vertical', backgroundColor: '#06C755',
+contents: [{ type: 'text', text: title, weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true}]
+},
+body: {
+type: 'box', layout: 'vertical', spacing: 'md',
+contents: [
+{ type: 'text', text: '正確答案：' + state.correctOption, weight: 'bold', size: 'md', wrap: true},
+{ type: 'text', text: '獎池 ' + money(p.pool) + '，得獎 ' + p.winnerCount + ' 人，每人可分 ' + money(p.perPerson) + (p.remainder > 0? '（餘 ' + money(p.remainder) + '）': ''), size: 'sm', wrap: true},
+{ type: 'separator'},
+...(state.optionTotals || []).map(t => ({ type: 'text', text: t.option + '：' + money(t.amount) + '（' + t.count + ' 人）', size: 'sm', wrap: true})),
+{ type: 'separator'},
+{ type: 'text', text: '得獎者：' + (names || '無'), size: 'sm', wrap: true}
+]
+}
+};
 try {
 if (liff.isApiAvailable('shareTargetPicker')) {
-await liff.shareTargetPicker([{ type: 'text', text: text}]);
+await liff.shareTargetPicker([{ type: 'flex', altText: title, contents: contents}]);
 } else {
 setMsg('此環境無法使用選擇傳送對象', 'error');
 }
