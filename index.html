@@ -117,6 +117,18 @@ new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', mon
 return '預計開盤：' + parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
 }
 
+function fmtDateTW(v) {
+if (!v) return '';
+const s = String(v);
+const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+if (m && s.indexOf('T') === -1) return m[1];
+const d = new Date(s);
+if (isNaN(d)) return m? m[1]: s;
+const parts = {};
+new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(d).forEach(p => { parts[p.type] = p.value;});
+return parts.year + '-' + parts.month + '-' + parts.day;
+}
+
 function renderCountdown() {
 if (!state) return;
 const el = $('deadline');
@@ -210,7 +222,7 @@ const left = document.createElement('span');
 left.textContent = (state.revealed? r.displayName + '：': '') + r.option + ' ' + money(r.amount);
 const right = document.createElement('span');
 right.className = 'muted time';
-right.textContent = r.updatedAt;
+right.textContent = fmtDateTW(r.updatedAt);
 div.appendChild(left);
 div.appendChild(right);
 rec.appendChild(div);
