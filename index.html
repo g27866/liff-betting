@@ -87,7 +87,6 @@ const LIFF_ID = '2007485366-H3zAMkgb';
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbypWqimW5-zvcaWDQhYAt1SowyQTUoocVbtdyT6KXTfDJLAFntZzMsh-6oRvvMHObMH2Q/exec';
 
 let profile = null;
-let idToken = null;
 let state = null;
 let selectedOption = null;
 let pending = 0;
@@ -224,7 +223,7 @@ return res.json();
 }
 
 async function loadState() {
-const data = await post({ action: 'state', idToken: idToken});
+const data = await post({ action: 'state', userId: profile.userId, displayName: profile.displayName});
 if (data.status!== 'ok') throw new Error(data.message || '讀取失敗');
 state = data;
 render();
@@ -239,7 +238,7 @@ try {
 const ctx = liff.getContext() || {};
 const data = await post({
 action: 'bet',
-idToken: idToken,
+userId: profile? profile.userId: '',
 displayName: profile? profile.displayName: '',
 option: selectedOption,
 amount: pending,
@@ -267,7 +266,7 @@ submitting = true;
 setMsg('開盤中…');
 render();
 try {
-const data = await post({ action: 'reveal', idToken: idToken});
+const data = await post({ action: 'reveal', userId: profile.userId, displayName: profile.displayName});
 if (data.status === 'ok') {
 state = data;
 setMsg('已開盤', 'ok');
@@ -320,7 +319,6 @@ try {
 await liff.init({ liffId: LIFF_ID});
 if (!liff.isLoggedIn()) { liff.login(); return;}
 profile = await liff.getProfile();
-idToken = liff.getIDToken();
 $('me').textContent = profile.displayName;
 await loadState();
 } catch (err) {
