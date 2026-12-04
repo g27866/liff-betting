@@ -108,12 +108,15 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 </div>
 </div>
 <div class="msg" id="msg"></div>
-<div id="admin-area"></div>
 </div>
 <div class="card">
 <h2 id="records-title">我的下注</h2>
 <div id="prize"></div>
 <div id="records"><div class="muted">載入中…</div></div>
+</div>
+<div class="card" id="admin-card" style="display:none">
+<h2>管理員</h2>
+<div id="admin-area"></div>
 </div>
 </div>
 
@@ -322,6 +325,7 @@ $('pending').textContent = money(pending);
 
 const admin = $('admin-area');
 admin.innerHTML = '';
+$('admin-card').style.display = state.isAdmin? '': 'none';
 if (state.isAdmin &&!state.settled) {
 const label = document.createElement('div');
 label.className = 'answer-label';
