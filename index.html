@@ -500,25 +500,110 @@ state = data;
 render();
 }
 
+function displayTitle() {
+const baseTitle = state && state.title? state.title: '下注';
+return baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '大賭盤';
+}
+
+async function sendToCurrentChat(messages) {
+try {
+const ctx = liff.getContext() || {};
+if (!liff.isInClient() || (ctx.type !== 'group' && ctx.type !== 'room')) return 'skipped';
+await liff.sendMessages(messages);
+return 'sent';
+} catch (err) {
+return 'failed';
+}
+}
+
+function buildBetUpdateFlex(totalAmount) {
+const title = displayTitle() + '累積注金更新';
+return {
+title: title,
+contents: {
+type: 'bubble',
+size: 'mega',
+header: {
+type: 'box', layout: 'vertical', backgroundColor: '#06C755',
+contents: [{ type: 'text', text: displayTitle(), weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true}]
+},
+body: {
+type: 'box', layout: 'vertical', spacing: 'md',
+contents: [
+{ type: 'text', text: '有人加注', size: 'sm', wrap: true},
+{ type: 'text', text: '累積注金 ' + money(totalAmount), weight: 'bold', size: 'xl', wrap: true}
+]
+},
+footer: {
+type: 'box', layout: 'vertical',
+contents: [{ type: 'button', style: 'primary', color: '#06C755', action: { type: 'uri', label: '打開下注頁', uri: 'https://liff.line.me/2007485366-H3zAMkgb'}}]
+}
+}
+};
+}
+
+async function sendBetUpdateToCurrentChat(totalAmount) {
+const flex = buildBetUpdateFlex(totalAmount);
+return sendToCurrentChat([{ type: 'flex', altText: flex.title, contents: flex.contents}]);
+}
+
+function buildResultFlex() {
+const title = displayTitle() + '開獎結果';
+const p = state.prize;
+const payoutTexts = p.noWinner? [{ type: 'text', text: '無人猜對，注金退回', size: 'sm', wrap: true}]: (p.payouts || []).map(w => ({ type: 'text', text: w.displayName + ' 可分 ' + money(w.payout), size: 'sm', wrap: true}));
+return {
+title: title,
+contents: {
+type: 'bubble',
+size: 'mega',
+header: {
+type: 'box', layout: 'vertical', backgroundColor: '#06C755',
+contents: [{ type: 'text', text: title, weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true}]
+},
+body: {
+type: 'box', layout: 'vertical', spacing: 'md',
+contents: [
+{ type: 'text', text: '正確答案：' + state.correctOption, weight: 'bold', size: 'md', wrap: true},
+{ type: 'text', text: '主池 ' + money(p.mainPool) + '，混池 ' + money(p.mixedPool) + '，獎池 ' + money(p.pool), size: 'sm', wrap: true},
+{ type: 'separator'},
+...(state.optionTotals || []).map(t => ({ type: 'text', text: t.option + '：' + money(t.amount) + '（' + t.count + ' 人）', size: 'sm', wrap: true})),
+{ type: 'text', text: '混池加注：' + money(state.mixedTotal || 0), size: 'sm', wrap: true},
+{ type: 'separator'},
+...payoutTexts
+]
+}
+}
+};
+}
+
+async function sendResultToCurrentChat() {
+if (!state || !state.settled || !state.prize) return 'skipped';
+const flex = buildResultFlex();
+return sendToCurrentChat([{ type: 'flex', altText: flex.title, contents: flex.contents}]);
+}
+
 async function submitBet() {
 if (submitting ||!selectedOption || pending <= 0) return;
 submitting = true;
 setMsg('送出中…');
 render();
+const betOption = selectedOption;
+const betAmount = pending;
 try {
 const ctx = liff.getContext() || {};
 const data = await post({
 action: 'bet',
 userId: profile? profile.userId: '',
 displayName: profile? profile.displayName: '',
-option: selectedOption,
-amount: pending,
+option: betOption,
+amount: betAmount,
 sourceType: ctx.type || '',
 groupId: ctx.groupId || ctx.roomId || ''
 });
 if (data.status === 'ok') {
 state = data;
-setMsg('下注成功：' + selectedOption + ' 追加 ' + money(pending), 'ok');
+const sent = await sendBetUpdateToCurrentChat(data.totalAmount);
+setMsg('下注成功：' + betOption + ' 追加 ' + money(betAmount) + (sent === 'sent'? '，已同步到群組': sent === 'failed'? '，群組訊息未送出': ''), 'ok');
 pending = 0;
 } else {
 setMsg(data.message || '送出失敗，請再試一次', 'error');
@@ -565,7 +650,8 @@ try {
 const data = await post({ action: 'settle', userId: profile.userId, displayName: profile.displayName, option: answer});
 if (data.status === 'ok') {
 state = data;
-setMsg('已開盤並公布結果', 'ok');
+const sent = await sendResultToCurrentChat();
+setMsg(sent === 'sent'? '已開盤並送出開獎結果': sent === 'failed'? '已開盤，群組訊息未送出，可手動分享': '已開盤並公布結果', 'ok');
 } else {
 setMsg(data.message || '開盤失敗', 'error');
 }
@@ -579,30 +665,9 @@ if (state) render();
 
 async function shareResult() {
 if (!state ||!state.settled ||!state.prize) { setMsg('尚未公布正確答案', 'error'); return;}
-const baseTitle = state.title || '下注';
-const title = (baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '大賭盤') + '開獎結果';
-const p = state.prize;
-const payoutTexts = p.noWinner? [{ type: 'text', text: '無人猜對，注金退回', size: 'sm', wrap: true}]: (p.payouts || []).map(w => ({ type: 'text', text: w.displayName + ' 可分 ' + money(w.payout), size: 'sm', wrap: true}));
-const contents = {
-type: 'bubble',
-size: 'mega',
-header: {
-type: 'box', layout: 'vertical', backgroundColor: '#06C755',
-contents: [{ type: 'text', text: title, weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true}]
-},
-body: {
-type: 'box', layout: 'vertical', spacing: 'md',
-contents: [
-{ type: 'text', text: '正確答案：' + state.correctOption, weight: 'bold', size: 'md', wrap: true},
-{ type: 'text', text: '主池 ' + money(p.mainPool) + '，混池 ' + money(p.mixedPool) + '，獎池 ' + money(p.pool), size: 'sm', wrap: true},
-{ type: 'separator'},
-...(state.optionTotals || []).map(t => ({ type: 'text', text: t.option + '：' + money(t.amount) + '（' + t.count + ' 人）', size: 'sm', wrap: true})),
-{ type: 'text', text: '混池加注：' + money(state.mixedTotal || 0), size: 'sm', wrap: true},
-{ type: 'separator'},
-...payoutTexts
-]
-}
-};
+const flex = buildResultFlex();
+const title = flex.title;
+const contents = flex.contents;
 try {
 if (liff.isApiAvailable('shareTargetPicker')) {
 await liff.shareTargetPicker([{ type: 'flex', altText: title, contents: contents}]);
