@@ -516,37 +516,6 @@ return 'failed';
 }
 }
 
-function buildBetUpdateFlex(totalAmount) {
-const title = displayTitle() + '累積注金更新';
-return {
-title: title,
-contents: {
-type: 'bubble',
-size: 'mega',
-header: {
-type: 'box', layout: 'vertical', backgroundColor: '#06C755',
-contents: [{ type: 'text', text: displayTitle(), weight: 'bold', size: 'lg', color: '#FFFFFF', wrap: true}]
-},
-body: {
-type: 'box', layout: 'vertical', spacing: 'md',
-contents: [
-{ type: 'text', text: '有人加注', size: 'sm', wrap: true},
-{ type: 'text', text: '累積注金 ' + money(totalAmount), weight: 'bold', size: 'xl', wrap: true}
-]
-},
-footer: {
-type: 'box', layout: 'vertical',
-contents: [{ type: 'button', style: 'primary', color: '#06C755', action: { type: 'uri', label: '打開下注頁', uri: 'https://liff.line.me/2007485366-H3zAMkgb'}}]
-}
-}
-};
-}
-
-async function sendBetUpdateToCurrentChat(totalAmount) {
-const flex = buildBetUpdateFlex(totalAmount);
-return sendToCurrentChat([{ type: 'flex', altText: flex.title, contents: flex.contents}]);
-}
-
 function buildResultFlex() {
 const title = displayTitle() + '開獎結果';
 const p = state.prize;
@@ -602,8 +571,7 @@ groupId: ctx.groupId || ctx.roomId || ''
 });
 if (data.status === 'ok') {
 state = data;
-const sent = await sendBetUpdateToCurrentChat(data.totalAmount);
-setMsg('下注成功：' + betOption + ' 追加 ' + money(betAmount) + (sent === 'sent'? '，已同步到群組': sent === 'failed'? '，群組訊息未送出': ''), 'ok');
+setMsg('下注成功：' + betOption + ' 追加 ' + money(betAmount), 'ok');
 pending = 0;
 } else {
 setMsg(data.message || '送出失敗，請再試一次', 'error');
