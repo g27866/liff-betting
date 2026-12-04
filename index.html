@@ -42,6 +42,10 @@ button.option { width: 100%; padding: 14px; font-size: 17px; border-radius: 10px
 button.option.selected { background: #06c755; color: #fff;}
 button.option:disabled { opacity:.45; cursor: not-allowed;}
 .opt-meta { font-size: 14px; opacity:.9; text-align: right;}
+button.option.mixed { background: #fff8dc; border-color: #f5b301; color: #7a4800; align-items: flex-start;}
+button.option.mixed.selected { background: #f5b301; color: #5c3d00;}
+.opt-main { display: flex; flex-direction: column; gap: 2px; text-align: left;}
+.opt-note { font-size: 13px; opacity:.85;}
 .coin-btn { width: 100%; margin-top: 16px; padding: 16px; border: none; border-radius: 14px; background: linear-gradient(180deg, #ffd75e, #f5b301); color: #5c3d00; font-size: 26px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 14px; box-shadow: 0 3px 0 #c98f00;}
 .coin-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #c98f00;}
 .coin-btn:disabled { opacity:.45; cursor: not-allowed;}
@@ -78,6 +82,13 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 .answer-label { font-size: 15px; font-weight: 700; margin-top: 14px;}
 .answer-select { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid #c9ced6; margin-top: 8px; background: transparent; color: inherit;}
 .prize { margin: 8px 0 12px; font-size: 15px; line-height: 1.6; white-space: pre-line;}
+.admin-field { margin-top: 12px;}
+.admin-field label { display: block; font-size: 15px; font-weight: 700; margin-bottom: 6px;}
+.admin-input { width: 100%; padding: 11px; font-size: 16px; border-radius: 10px; border: 1px solid #c9ced6; background: transparent; color: inherit;}
+.admin-check { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 16px; font-weight: 700;}
+.admin-check input { width: 22px; height: 22px;}
+.settings-btn { width: 100%; padding: 13px; font-size: 16px; font-weight: 700; border: none; border-radius: 10px; background: #06c755; color: #fff; cursor: pointer; margin-top: 12px;}
+.settings-btn:disabled { opacity:.45; cursor: not-allowed;}
 </style>
 </head>
 <body>
@@ -124,6 +135,7 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 const LIFF_ID = '2007485366-H3zAMkgb';
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbypWqimW5-zvcaWDQhYAt1SowyQTUoocVbtdyT6KXTfDJLAFntZzMsh-6oRvvMHObMH2Q/exec';
 
+const MIXED_OPTION = '混池加注';
 let profile = null;
 let state = null;
 let selectedOption = null;
@@ -149,6 +161,11 @@ return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':'
 function fmtDeadline(ts) {
 if (!isFinite(ts)) return '開盤時間未設定';
 return '預計開盤：' + fmtDT(ts);
+}
+
+function toInputValue(ts) {
+if (!isFinite(ts)) return '';
+return fmtDT(ts).replace(' ', 'T');
 }
 
 function fmtBetDeadline(ts) {
@@ -294,6 +311,8 @@ document.title = displayTitle;
 renderTotal(state.totalAmount);
 const opened = !!(state.opened || state.revealed);
 $('me').style.display = opened? 'none': '';
+const validOptions = state.showMixed? (state.options || []).concat([MIXED_OPTION]): (state.options || []);
+if (selectedOption && validOptions.indexOf(selectedOption) === -1) selectedOption = null;
 
 const box = $('options');
 box.innerHTML = '';
@@ -318,6 +337,34 @@ btn.addEventListener('click', () => { selectedOption = opt; render();});
 box.appendChild(btn);
 });
 
+if (state.showMixed) {
+const btn = document.createElement('button');
+btn.className = 'option mixed' + (MIXED_OPTION === selectedOption? ' selected': '');
+const main = document.createElement('span');
+main.className = 'opt-main';
+const label = document.createElement('span');
+label.textContent = MIXED_OPTION;
+const note = document.createElement('span');
+note.className = 'opt-note';
+note.textContent = '不選答案，開獎後分給猜對的人';
+main.appendChild(label);
+main.appendChild(note);
+const meta = document.createElement('span');
+meta.className = 'opt-meta';
+if (opened) {
+const mixedCount = (state.records || []).filter(r => r.option === MIXED_OPTION).length;
+meta.textContent = money(state.mixedTotal || 0) + '（' + mixedCount + ' 人）';
+} else {
+const mine = myAmount(MIXED_OPTION);
+meta.textContent = mine > 0? '我的 ' + money(mine): '';
+}
+btn.appendChild(main);
+btn.appendChild(meta);
+btn.disabled = opened || state.betClosed || submitting;
+btn.addEventListener('click', () => { selectedOption = MIXED_OPTION; render();});
+box.appendChild(btn);
+}
+
 $('bet-area').style.display = (opened || state.betClosed)? 'none': '';
 $('coin-btn').disabled =!selectedOption || submitting;
 $('confirm-btn').disabled =!selectedOption || pending <= 0 || submitting;
@@ -326,6 +373,49 @@ $('pending').textContent = money(pending);
 const admin = $('admin-area');
 admin.innerHTML = '';
 $('admin-card').style.display = state.isAdmin? '': 'none';
+if (state.isAdmin) {
+const betField = document.createElement('div');
+betField.className = 'admin-field';
+const betLabel = document.createElement('label');
+betLabel.textContent = '下注截止時間';
+const betInput = document.createElement('input');
+betInput.className = 'admin-input';
+betInput.type = 'datetime-local';
+betInput.id = 'admin-bet-deadline';
+betInput.value = toInputValue(state.betDeadline);
+betField.appendChild(betLabel);
+betField.appendChild(betInput);
+admin.appendChild(betField);
+const openField = document.createElement('div');
+openField.className = 'admin-field';
+const openLabel = document.createElement('label');
+openLabel.textContent = '開盤時間';
+const openInput = document.createElement('input');
+openInput.className = 'admin-input';
+openInput.type = 'datetime-local';
+openInput.id = 'admin-open-time';
+openInput.value = toInputValue(state.deadline);
+openField.appendChild(openLabel);
+openField.appendChild(openInput);
+admin.appendChild(openField);
+const check = document.createElement('label');
+check.className = 'admin-check';
+const checkInput = document.createElement('input');
+checkInput.type = 'checkbox';
+checkInput.id = 'admin-show-mixed';
+checkInput.checked = !!state.showMixed;
+const checkText = document.createElement('span');
+checkText.textContent = '顯示混池加注';
+check.appendChild(checkInput);
+check.appendChild(checkText);
+admin.appendChild(check);
+const save = document.createElement('button');
+save.className = 'settings-btn';
+save.textContent = '儲存設定';
+save.disabled = submitting;
+save.addEventListener('click', updateSettings);
+admin.appendChild(save);
+}
 if (state.isAdmin &&!state.settled) {
 const label = document.createElement('div');
 label.className = 'answer-label';
@@ -361,8 +451,8 @@ prizeEl.innerHTML = '';
 if (state.settled && state.prize) {
 prizeEl.className = 'prize';
 const p = state.prize;
-const names = (p.winners || []).map(w => w.displayName).join('、');
-prizeEl.textContent = '正確答案：' + state.correctOption + '\n獎池 ' + money(p.pool) + '，得獎 ' + p.winnerCount + ' 人，每人可分 ' + money(p.perPerson) + (p.remainder > 0? '（餘 ' + money(p.remainder) + '）': '') + (names? '\n得獎者：' + names: '');
+const payoutLines = (p.payouts || []).map(w => w.displayName + ' 可分 ' + money(w.payout)).join('\n');
+prizeEl.textContent = '正確答案：' + state.correctOption + '\n主池 ' + money(p.mainPool) + '，混池 ' + money(p.mixedPool) + '，獎池 ' + money(p.pool) + '\n' + (p.noWinner? '無人猜對，注金退回': '得獎 ' + p.winnerCount + ' 人' + (payoutLines? '\n' + payoutLines: ''));
 }
 
 $('records-title').textContent = opened? '開盤結果': '我的下注';
@@ -441,6 +531,30 @@ if (state) render();
 }
 }
 
+async function updateSettings() {
+const betDeadline = $('admin-bet-deadline')? $('admin-bet-deadline').value: '';
+const openTime = $('admin-open-time')? $('admin-open-time').value: '';
+const showMixed = $('admin-show-mixed')? $('admin-show-mixed').checked: false;
+if (!betDeadline || !openTime) { setMsg('請填寫下注截止與開盤時間', 'error'); return;}
+submitting = true;
+setMsg('儲存設定中…');
+render();
+try {
+const data = await post({ action: 'updateSettings', userId: profile.userId, displayName: profile.displayName, betDeadline: betDeadline, openTime: openTime, showMixed: showMixed});
+if (data.status === 'ok') {
+state = data;
+setMsg('設定已儲存', 'ok');
+} else {
+setMsg(data.message || '儲存設定失敗', 'error');
+}
+} catch (err) {
+setMsg('儲存設定失敗：' + err.message, 'error');
+} finally {
+submitting = false;
+if (state) render();
+}
+}
+
 async function settle(answer) {
 if (!answer) { setMsg('請選擇正確答案', 'error'); return;}
 if (!confirm('確定以「' + answer + '」為正確答案開盤？開盤後無法再下注。')) return;
@@ -468,7 +582,7 @@ if (!state ||!state.settled ||!state.prize) { setMsg('尚未公布正確答案',
 const baseTitle = state.title || '下注';
 const title = (baseTitle.endsWith('大賭盤')? baseTitle: baseTitle + '大賭盤') + '開獎結果';
 const p = state.prize;
-const names = (p.winners || []).map(w => w.displayName).join('、');
+const payoutTexts = p.noWinner? [{ type: 'text', text: '無人猜對，注金退回', size: 'sm', wrap: true}]: (p.payouts || []).map(w => ({ type: 'text', text: w.displayName + ' 可分 ' + money(w.payout), size: 'sm', wrap: true}));
 const contents = {
 type: 'bubble',
 size: 'mega',
@@ -480,11 +594,12 @@ body: {
 type: 'box', layout: 'vertical', spacing: 'md',
 contents: [
 { type: 'text', text: '正確答案：' + state.correctOption, weight: 'bold', size: 'md', wrap: true},
-{ type: 'text', text: '獎池 ' + money(p.pool) + '，得獎 ' + p.winnerCount + ' 人，每人可分 ' + money(p.perPerson) + (p.remainder > 0? '（餘 ' + money(p.remainder) + '）': ''), size: 'sm', wrap: true},
+{ type: 'text', text: '主池 ' + money(p.mainPool) + '，混池 ' + money(p.mixedPool) + '，獎池 ' + money(p.pool), size: 'sm', wrap: true},
 { type: 'separator'},
 ...(state.optionTotals || []).map(t => ({ type: 'text', text: t.option + '：' + money(t.amount) + '（' + t.count + ' 人）', size: 'sm', wrap: true})),
+{ type: 'text', text: '混池加注：' + money(state.mixedTotal || 0), size: 'sm', wrap: true},
 { type: 'separator'},
-{ type: 'text', text: '得獎者：' + (names || '無'), size: 'sm', wrap: true}
+...payoutTexts
 ]
 }
 };
