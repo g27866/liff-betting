@@ -19,10 +19,12 @@ h1 { font-size: 30px; font-weight: 800; line-height: 1.2; margin: 0 0 6px; text-
 .center { text-align: center;}
 .jackpot { position: relative; margin-top: 10px; background: linear-gradient(180deg, #a30d2e, #7d0822); border: 3px solid #ffc828; border-radius: 18px; padding: 24px 10px 20px; overflow: hidden; text-align: center;}
 .jp-plate { display: inline-block; background: linear-gradient(180deg, #ffe27a, #ffb800); color: #8f0a24; font-weight: 800; font-size: 20px; padding: 6px 24px; border-radius: 10px; letter-spacing: 3px;}
-.jp-reels { display: flex; justify-content: center; gap: 4px; margin-top: 12px;}
-.reel { background: linear-gradient(180deg, #e9e2cf, #fffdf4 25%, #fffdf4 75%, #e9e2cf); color: #a30d2e; font-weight: 800; font-size: 34px; width: 38px; padding: 6px 0; border-radius: 8px; border: 2px solid #8a6d00;}
+.jp-reels { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 12px; min-height: 56px;}
+.reel { background: linear-gradient(180deg, #e9e2cf, #fffdf4 25%, #fffdf4 75%, #e9e2cf); color: #a30d2e; font-weight: 800; font-size: 34px; line-height: 1.15; width: 38px; padding: 6px 0; border-radius: 8px; border: 2px solid #8a6d00;}
 .reel.roll { animation: reelRoll .5s ease-out;}
+.reel.spin { animation: reelSpin .16s infinite alternate;}
 @keyframes reelRoll { 0% { transform: translateY(-8px) scaleY(1.15);} 60% { transform: translateY(2px);} 100% { transform: none;}}
+@keyframes reelSpin { from { transform: translateY(-3px) scaleY(1.12);} to { transform: translateY(3px) scaleY(.94);}}
 .jp-bulbs { position: absolute; left: 8px; right: 8px; display: flex; justify-content: space-between;}
 .jp-bulbs.top { top: 6px;}
 .jp-bulbs.bottom { bottom: 6px;}
@@ -85,7 +87,7 @@ h2 { font-size: 17px; margin: 0 0 6px;}
 <div class="jackpot" id="total">
 <div class="jp-bulbs top" id="bulbs-top"></div>
 <div class="jp-plate">累積注金</div>
-<div class="jp-reels" id="jp-reels"></div>
+<div class="jp-reels" id="jp-reels"><span class="reel spin">$</span><span class="reel spin">0</span><span class="reel spin">,</span><span class="reel spin">0</span><span class="reel spin">0</span><span class="reel spin">0</span></div>
 <div class="jp-coins" id="jp-coins"></div>
 <div class="jp-bulbs bottom" id="bulbs-bottom"></div>
 </div>
@@ -200,6 +202,31 @@ return row? Number(row.amount) || 0: 0;
 }
 
 let lastTotal = null;
+let jackpotLoadingTimer = null;
+let jackpotAnimFrame = null;
+function setReels(text, cls) {
+  $('jp-reels').innerHTML = text.split('').map(ch =>
+    '<span class="reel' + (cls ? ' ' + cls : '') + '">' + ch + '</span>').join('');
+}
+function randomReelText() {
+  const d = () => Math.floor(Math.random() * 10);
+  return '$' + d() + ',' + d() + d() + d();
+}
+function startJackpotLoading() {
+  if (jackpotLoadingTimer) return;
+  setReels(randomReelText(), 'spin');
+  jackpotLoadingTimer = setInterval(() => setReels(randomReelText(), 'spin'), 90);
+}
+function stopJackpotLoading() {
+  if (jackpotLoadingTimer) {
+    clearInterval(jackpotLoadingTimer);
+    jackpotLoadingTimer = null;
+  }
+}
+function paddedMoney(value, digits) {
+  const s = String(Math.round(value)).padStart(digits, '0');
+  return '$' + s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
 function buildJackpot() {
   ['bulbs-top', 'bulbs-bottom'].forEach(id => {
     const el = $(id);
@@ -221,13 +248,37 @@ function buildJackpot() {
   }
 }
 function renderTotal(amount) {
-  const text = money(amount);
-  const changed = lastTotal !== null && lastTotal !== amount;
-  lastTotal = amount;
-  $('jp-reels').innerHTML = text.split('').map(ch =>
-    '<span class="reel' + (changed ? ' roll' : '') + '">' + ch + '</span>').join('');
+  const target = Number(amount) || 0;
+  stopJackpotLoading();
+  if (jackpotAnimFrame) {
+    cancelAnimationFrame(jackpotAnimFrame);
+    jackpotAnimFrame = null;
+  }
+  const from = lastTotal === null ? 0 : lastTotal;
+  lastTotal = target;
+  if (from === target) {
+    setReels(money(target));
+    return;
+  }
+  const digits = Math.max(String(Math.round(from)).length, String(Math.round(target)).length);
+  const start = performance.now();
+  const duration = 750;
+  const tick = now => {
+    const p = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    const current = from + (target - from) * eased;
+    if (p < 1) {
+      setReels(paddedMoney(current, digits), 'spin');
+      jackpotAnimFrame = requestAnimationFrame(tick);
+    } else {
+      jackpotAnimFrame = null;
+      setReels(money(target), 'roll');
+    }
+  };
+  jackpotAnimFrame = requestAnimationFrame(tick);
 }
 buildJackpot();
+startJackpotLoading();
 
 function render() {
 const baseTitle = state.title || '下注';
@@ -475,6 +526,8 @@ profile = await liff.getProfile();
 $('me').textContent = profile.displayName + '，做好決定了嗎？';
 await loadState();
 } catch (err) {
+stopJackpotLoading();
+setReels('$---');
 $('title').textContent = '載入失敗';
 setMsg(err.message, 'error');
 }
